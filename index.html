@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Balanced Boss Battle Shooter</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: linear-gradient(to bottom, #000428, #004e92);
+            color: #fff;
+            font-family: 'Arial', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+        
+        .game-container {
+            text-align: center;
+            position: relative;
+        }
+        
+        canvas {
+            border: 2px solid #00ffff;
+            background: linear-gradient(to bottom, #000428, #004e92);
+            box-shadow: 0 0 20px #00ffff;
+        }
+        
+        .game-ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            font-size: 16px;
+            z-index: 10;
+        }
+        
+        .player-stats {
+            position: absolute;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 14px;
+            z-index: 10;
+            text-align: center;
+        }
+        
+        .boss-health {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            font-size: 14px;
+            z-index: 10;
+        }
+        
+        .health-bar, .power-bar {
+            width: 200px;
+            height: 20px;
+            border: 2px solid #fff;
+            background: #333;
+            margin-top: 5px;
+        }
+        
+        .health-fill {
+            height: 100%;
+            background: linear-gradient(to right, #ff0000, #ffff00, #00ff00);
+            transition: width 0.3s ease;
+        }
+        
+        .power-fill {
+            height: 100%;
+            background: linear-gradient(to right, #0000ff, #00ffff, #ffffff);
+            transition: width 0.3s ease;
+        }
+        
+        .controls {
+            margin-top: 10px;
+            font-size: 14px;
+            color: #ccc;
+        }
+        
+        .game-over, .start-screen, .boss-defeated {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 30px;
+            border-radius: 10px;
+            z-index: 20;
+            display: none;
+        }
+        
+        .game-over {
+            border: 2px solid #ff0000;
+        }
+        
+        .start-screen {
+            border: 2px solid #00ffff;
+        }
+        
+        .boss-defeated {
+            border: 2px solid #00ff00;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <div class="game-ui">
+            <div>Score: <span id="score">0</span></div>
+            <div>Lives: <span id="lives">3</span></div>
+            <div>Boss: <span id="bossNumber">1</span>/4</div>
+        </div>
+        
+        <div class="player-stats">
+            <div>Power Level: <span id="powerLevel">1</span></div>
+            <div class="power-bar">
+                <div class="power-fill" id="powerFill" style="width: 0%;"></div>
+            </div>
+            <div>Damage: <span id="damageValue">1</span> | Rate: <span id="fireRate">1</span></div>
+        </div>
+        
+        <div class="boss-health">
+            <div>Boss HP</div>
+            <div class="health-bar">
+                <div class="health-fill" id="healthFill" style="width: 100%;"></div>
+            </div>
+            <div id="bossHp">100/100</div>
+        </div>
+        
+        <div class="start-screen" id="startScreen">
+            <h2>🚀 Balanced Boss Battle</h2>
+            <p>4 challenging bosses await!</p>
+            <p>Collect power-ups to grow stronger!</p>
+            <p>Hold SPACE for rapid fire</p>
+            <p>Press SPACE to start</p>
+        </div>
+        
+        <div class="boss-defeated" id="bossDefeatedScreen">
+            <h2>🎉 Boss Defeated!</h2>
+            <p>Power increased!</p>
+            <p>Get ready for the next boss!</p>
+            <p>Press SPACE to continue</p>
+        </div>
+        
+        <div class="game-over" id="gameOverScreen">
+            <h2>Game Over</h2>
+            <p>Final Score: <span id="finalScore">0</span></p>
+            <p>Bosses Defeated: <span id="bossesDefeated">0</span></p>
+            <p>Max Power Level: <span id="maxPowerLevel">1</span></p>
+            <p>Press SPACE to restart</p>
+        </div>
+        
+        <canvas id="gameCanvas" width="600" height="800"></canvas>
+        
+        <div class="controls">
+            <p>Move: Arrow Keys | Shoot: Space (Hold for rapid fire) | Pause: P</p>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const livesElement = document.getElementById('lives');
+        const bossNumberElement = document.getElementById('bossNumber');
+        const powerLevelElement = document.getElementById('powerLevel');
+        const powerFillElement = document.getElementById('powerFill');
+        const damageValueElement = document.getElementById('damageValue');
+        const fireRateElement = document.getElementById('fireRate');
+        const healthFillElement = document.getElementById('healthFill');
+        const bossHpElement = document.getElementById('bossHp');
+        const startScreen = document.getElementById('startScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const bossDefeatedScreen = document.getElementById('bossDefeatedScreen');
+        const finalScoreElement = document.getElementById('finalScore');
+        const bossesDefeatedElement = document.getElementById('bossesDefeated');
+        const maxPowerLevelElement = document.getElementById('maxPowerLevel');
+
+        // Boss images - adjusted paths for standalone deployment
+        const bossImages = [
+            'images/boss1.png',
+            'images/boss2.png',
+            'images/boss3.png',
+            'images/boss4.png'
+        ];
+        
+        let loadedBossImages = [];
+        let imagesLoaded = 0;
+
+        // Load boss images
+        function loadBossImages() {
+            bossImages.forEach((src, index) => {
+                const img = new Image();
+                img.onload = () => {
+                    imagesLoaded++;
+                    if (imagesLoaded === bossImages.length) {
+                        console.log('All boss images loaded');
+                    }
+                };
+                img.onerror = () => {
+                    console.error(`Failed to load image: ${src}`);
+                };
+                img.src = src;
+                loadedBossImages[index] = img;
+            });
+        }
+
+        // Game state
+        let gameState = {
+            running: false,
+            paused: false,
+            bossDefeated: false,
+            score: 0,
+            lives: 3,
+            currentBoss: 0,
+            bossesDefeated: 0,
+            starTimer: 0,
+            powerUpTimer: 0,
+            maxPowerLevel: 1
+        };
+
+        // Player object with balanced power system
+        const player = {
+            x: canvas.width / 2 - 15,
+            y: canvas.height - 80,
+            width: 30,
+            height: 40,
+            speed: 6,
+            shootCooldown: 0,
+            powerLevel: 1,
+            powerExp: 0,
+            powerExpMax: 50,
+            damage: 1,
+            fireRate: 1,
+            maxFireRate: 8
+        };
+
+        // Boss object
+        let boss = null;
+
+        // Game arrays
+        const bullets = [];
+        const bossBullets = [];
+        const powerUps = [];
+        const explosions = [];
+        const stars = [];
+
+        // Input handling
+        const keys = {};
+        document.addEventListener('keydown', (e) => {
+            keys[e.key.toLowerCase()] = true;
+            
+            if (e.key === ' ') {
+                e.preventDefault();
+                if (!gameState.running && !gameState.bossDefeated) {
+                    startGame();
+                } else if (gameState.bossDefeated) {
+                    nextBoss();
+                }
+            }
+            
+            if (e.key.toLowerCase() === 'p' && gameState.running) {
+                gameState.paused = !gameState.paused;
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            keys[e.key.toLowerCase()] = false;
+        });
+
+        // Create boss with balanced stats
+        function createBoss(bossIndex) {
+            const baseHealth = 80 + (bossIndex * 60);
+            
+            boss = {
+                x: canvas.width / 2 - 100,
+                y: 50,
+                width: 200,
+                height: 200,
+                maxHealth: baseHealth,
+                health: baseHealth,
+                speed: 1.2 + (bossIndex * 0.3),
+                direction: 1,
+                shootCooldown: 0,
+                shootPattern: 0,
+                imageIndex: bossIndex % loadedBossImages.length,
+                moveTimer: 0,
+                points: 2000 + (bossIndex * 1500),
+                damage: 1,
+                attackPattern: bossIndex
+            };
+            updateBossUI();
+        }
+
+        // Update boss UI
+        function updateBossUI() {
+            if (boss) {
+                const healthPercent = (boss.health / boss.maxHealth) * 100;
+                healthFillElement.style.width = healthPercent + '%';
+                bossHpElement.textContent = `${Math.ceil(boss.health)}/${boss.maxHealth}`;
+            }
+        }
+
+        // Update player UI
+        function updatePlayerUI() {
+            powerLevelElement.textContent = player.powerLevel;
+            damageValueElement.textContent = Math.floor(player.damage * 10) / 10;
+            fireRateElement.textContent = Math.floor(player.fireRate * 10) / 10;
+            
+            const powerPercent = (player.powerExp / player.powerExpMax) * 100;
+            powerFillElement.style.width = powerPercent + '%';
+        }
+
+        // Balanced power up system
+        function levelUpPlayer() {
+            player.powerLevel++;
+            player.powerExp = 0;
+            player.powerExpMax = Math.floor(player.powerExpMax * 1.3);
+            
+            player.damage += 0.5 + (player.powerLevel * 0.2);
+            player.fireRate = Math.min(player.fireRate + 0.3, player.maxFireRate);
+            
+            if (gameState.bossDefeated) {
+                player.damage += player.powerLevel * 0.5;
+                player.fireRate = Math.min(player.fireRate + 0.5, player.maxFireRate);
+            }
+            
+            gameState.maxPowerLevel = Math.max(gameState.maxPowerLevel, player.powerLevel);
+            updatePlayerUI();
+            
+            // Create power up effect
+            for (let i = 0; i < 15; i++) {
+                explosions.push({
+                    x: player.x + Math.random() * player.width,
+                    y: player.y + Math.random() * player.height,
+                    radius: 2,
+                    maxRadius: 12,
+                    life: 25,
+                    color: '#00ffff'
+                });
+            }
+        }
+
+        // Start game
+        function startGame() {
+            gameState = {
+                running: true,
+                paused: false,
+                bossDefeated: false,
+                score: 0,
+                lives: 3,
+                currentBoss: 0,
+                bossesDefeated: 0,
+                starTimer: 0,
+                powerUpTimer: 0,
+                maxPowerLevel: 1
+            };
+            
+            player.x = canvas.width / 2 - 15;
+            player.y = canvas.height - 80;
+            player.shootCooldown = 0;
+            player.powerLevel = 1;
+            player.powerExp = 0;
+            player.powerExpMax = 50;
+            player.damage = 1;
+            player.fireRate = 1;
+            
+            bullets.length = 0;
+            bossBullets.length = 0;
+            powerUps.length = 0;
+            explosions.length = 0;
+            stars.length = 0;
+            
+            createBoss(gameState.currentBoss);
+            
+            startScreen.style.display = 'none';
+            gameOverScreen.style.display = 'none';
+            bossDefeatedScreen.style.display = 'none';
+            
+            updateUI();
+            updatePlayerUI();
+            gameLoop();
+        }
+
+        // Next boss
+        function nextBoss() {
+            gameState.currentBoss++;
+            gameState.bossDefeated = false;
+            
+            levelUpPlayer();
+            
+            createBoss(gameState.currentBoss);
+            
+            bossDefeatedScreen.style.display = 'none';
+            updateUI();
+            gameLoop();
+        }
+
+        // Boss defeated
+        function bossDefeated() {
+            gameState.bossesDefeated++;
+            gameState.score += boss.points;
+            gameState.bossDefeated = true;
+            
+            for (let i = 0; i < 25; i++) {
+                explosions.push({
+                    x: boss.x + Math.random() * boss.width,
+                    y: boss.y + Math.random() * boss.height,
+                    radius: 8,
+                    maxRadius: 35 + Math.random() * 25,
+                    life: 40 + Math.random() * 20,
+                    color: '#ffaa00'
+                });
+            }
+            
+            boss = null;
+            updateUI();
+            
+            if (gameState.currentBoss >= bossImages.length - 1) {
+                setTimeout(() => {
+                    victory();
+                }, 2000);
+            } else {
+                setTimeout(() => {
+                    bossDefeatedScreen.style.display = 'block';
+                }, 1000);
+            }
+        }
+
+        // Victory
+        function victory() {
+            gameState.running = false;
+            finalScoreElement.textContent = gameState.score;
+            bossesDefeatedElement.textContent = gameState.bossesDefeated;
+            maxPowerLevelElement.textContent = gameState.maxPowerLevel;
+            
+            const gameOverTitle = gameOverScreen.querySelector('h2');
+            gameOverTitle.textContent = '🏆 Victory!';
+            gameOverTitle.style.color = '#00ff00';
+            
+            gameOverScreen.style.display = 'block';
+        }
+
+        // Game over
+        function gameOver() {
+            gameState.running = false;
+            finalScoreElement.textContent = gameState.score;
+            bossesDefeatedElement.textContent = gameState.bossesDefeated;
+            maxPowerLevelElement.textContent = gameState.maxPowerLevel;
+            
+            const gameOverTitle = gameOverScreen.querySelector('h2');
+            gameOverTitle.textContent = 'Game Over';
+            gameOverTitle.style.color = '#ff0000';
+            
+            gameOverScreen.style.display = 'block';
+        }
+
+        // Update UI
+        function updateUI() {
+            scoreElement.textContent = gameState.score;
+            livesElement.textContent = gameState.lives;
+            bossNumberElement.textContent = (gameState.currentBoss + 1) + '/' + bossImages.length;
+        }
+
+        // Player movement
+        function updatePlayer() {
+            if (keys['arrowleft'] && player.x > 0) {
+                player.x -= player.speed;
+            }
+            if (keys['arrowright'] && player.x < canvas.width - player.width) {
+                player.x += player.speed;
+            }
+            if (keys['arrowup'] && player.y > canvas.height / 2) {
+                player.y -= player.speed;
+            }
+            if (keys['arrowdown'] && player.y < canvas.height - player.height) {
+                player.y += player.speed;
+            }
+            
+            if (keys[' '] && player.shootCooldown <= 0) {
+                shootBullet();
+            }
+            
+            if (player.shootCooldown > 0) {
+                player.shootCooldown--;
+            }
+        }
+
+        // Balanced shoot bullet system
+        function shootBullet() {
+            const cooldownRate = Math.max(20 - Math.floor(player.fireRate * 2), 3);
+            
+            if (player.shootCooldown <= 0) {
+                const bulletCount = Math.min(Math.floor(player.powerLevel / 5) + 1, 3);
+                const spread = bulletCount > 1 ? 20 : 0;
+                
+                for (let i = 0; i < bulletCount; i++) {
+                    const angle = (i - (bulletCount - 1) / 2) * (spread / (bulletCount - 1)) * Math.PI / 180;
+                    bullets.push({
+                        x: player.x + player.width / 2 - 3,
+                        y: player.y,
+                        width: 6,
+                        height: 12,
+                        speed: 10,
+                        damage: player.damage,
+                        dx: Math.sin(angle) * 1.5,
+                        dy: -10
+                    });
+                }
+                
+                player.shootCooldown = cooldownRate;
+            }
+        }
+
+        // Update bullets
+        function updateBullets() {
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                const bullet = bullets[i];
+                bullet.x += bullet.dx || 0;
+                bullet.y += bullet.dy || -bullet.speed;
+                
+                if (bullet.y < -bullet.height || bullet.x < 0 || bullet.x > canvas.width) {
+                    bullets.splice(i, 1);
+                }
+            }
+            
+            for (let i = bossBullets.length - 1; i >= 0; i--) {
+                const bullet = bossBullets[i];
+                bullet.x += bullet.dx;
+                bullet.y += bullet.dy;
+                
+                if (bullet.y > canvas.height || bullet.x < 0 || bullet.x > canvas.width) {
+                    bossBullets.splice(i, 1);
+                }
+            }
+        }
+
+        // Spawn power ups
+        function spawnPowerUps() {
+            gameState.powerUpTimer++;
+            if (gameState.powerUpTimer >= 240) {
+                powerUps.push({
+                    x: Math.random() * (canvas.width - 20),
+                    y: -20,
+                    width: 20,
+                    height: 20,
+                    speed: 2,
+                    type: 'power',
+                    value: 10 + Math.random() * 15
+                });
+                gameState.powerUpTimer = 0;
+            }
+        }
+
+        // Update power ups
+        function updatePowerUps() {
+            for (let i = powerUps.length - 1; i >= 0; i--) {
+                const powerUp = powerUps[i];
+                powerUp.y += powerUp.speed;
+                
+                if (powerUp.y > canvas.height) {
+                    powerUps.splice(i, 1);
+                }
+            }
+        }
+
+        // Update boss
+        function updateBoss() {
+            if (!boss) return;
+            
+            boss.moveTimer++;
+            
+            switch (boss.attackPattern) {
+                case 0:
+                    boss.x += boss.speed * boss.direction;
+                    if (boss.x <= 0 || boss.x >= canvas.width - boss.width) {
+                        boss.direction *= -1;
+                    }
+                    break;
+                case 1:
+                    boss.x = canvas.width / 2 - boss.width / 2 + Math.sin(boss.moveTimer * 0.03) * 120;
+                    boss.y = 80 + Math.sin(boss.moveTimer * 0.06) * 25;
+                    break;
+                case 2:
+                    boss.x += Math.sin(boss.moveTimer * 0.05) * boss.speed;
+                    boss.y = Math.max(50, Math.min(180, boss.y + Math.sin(boss.moveTimer * 0.02) * 2));
+                    break;
+                case 3:
+                    const radius = 100;
+                    const centerX = canvas.width / 2;
+                    const centerY = 120;
+                    boss.x = centerX - boss.width / 2 + Math.cos(boss.moveTimer * 0.02) * radius;
+                    boss.y = centerY - boss.height / 2 + Math.sin(boss.moveTimer * 0.02) * radius * 0.5;
+                    break;
+            }
+            
+            boss.shootCooldown--;
+            if (boss.shootCooldown <= 0) {
+                shootBossPattern();
+                boss.shootCooldown = Math.max(50 - gameState.currentBoss * 8, 25);
+            }
+        }
+
+        // Boss shooting patterns
+        function shootBossPattern() {
+            if (!boss) return;
+            
+            const centerX = boss.x + boss.width / 2;
+            const centerY = boss.y + boss.height;
+            
+            switch (boss.attackPattern) {
+                case 0:
+                    for (let i = 0; i < 2; i++) {
+                        bossBullets.push({
+                            x: centerX - 5 + i * 10,
+                            y: centerY,
+                            width: 6,
+                            height: 12,
+                            dx: (i - 0.5) * 1,
+                            dy: 3,
+                            damage: boss.damage
+                        });
+                    }
+                    break;
+                case 1:
+                    for (let i = 0; i < 3; i++) {
+                        const angle = (i - 1) * 0.4;
+                        bossBullets.push({
+                            x: centerX,
+                            y: centerY,
+                            width: 5,
+                            height: 10,
+                            dx: Math.sin(angle) * 2,
+                            dy: Math.cos(angle) * 3,
+                            damage: boss.damage
+                        });
+                    }
+                    break;
+                case 2:
+                    const targetX = player.x + player.width / 2;
+                    const targetY = player.y + player.height / 2;
+                    const angle = Math.atan2(targetY - centerY, targetX - centerX);
+                    
+                    for (let i = 0; i < 2; i++) {
+                        const offsetAngle = angle + (i - 0.5) * 0.3;
+                        bossBullets.push({
+                            x: centerX,
+                            y: centerY,
+                            width: 6,
+                            height: 10,
+                            dx: Math.cos(offsetAngle) * 2.5,
+                            dy: Math.sin(offsetAngle) * 2.5,
+                            damage: boss.damage
+                        });
+                    }
+                    break;
+                case 3:
+                    for (let i = 0; i < 4; i++) {
+                        const angle = (boss.moveTimer * 0.1) + (i * Math.PI / 2);
+                        bossBullets.push({
+                            x: centerX,
+                            y: centerY,
+                            width: 5,
+                            height: 8,
+                            dx: Math.cos(angle) * 1.5,
+                            dy: Math.sin(angle) * 1.5,
+                            damage: boss.damage
+                        });
+                    }
+                    break;
+            }
+        }
+
+        // Collision detection
+        function checkCollisions() {
+            if (!boss) return;
+            
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                const bullet = bullets[i];
+                
+                if (bullet.x < boss.x + boss.width &&
+                    bullet.x + bullet.width > boss.x &&
+                    bullet.y < boss.y + boss.height &&
+                    bullet.y + bullet.height > boss.y) {
+                    
+                    explosions.push({
+                        x: bullet.x,
+                        y: bullet.y,
+                        radius: 3,
+                        maxRadius: 15,
+                        life: 15,
+                        color: '#ffff00'
+                    });
+                    
+                    boss.health -= bullet.damage;
+                    updateBossUI();
+                    
+                    player.powerExp += Math.min(bullet.damage, 3);
+                    if (player.powerExp >= player.powerExpMax) {
+                        levelUpPlayer();
+                    }
+                    updatePlayerUI();
+                    
+                    bullets.splice(i, 1);
+                    
+                    if (boss.health <= 0) {
+                        bossDefeated();
+                        return;
+                    }
+                    break;
+                }
+            }
+            
+            for (let i = bossBullets.length - 1; i >= 0; i--) {
+                const bullet = bossBullets[i];
+                
+                if (bullet.x < player.x + player.width &&
+                    bullet.x + bullet.width > player.x &&
+                    bullet.y < player.y + player.height &&
+                    bullet.y + bullet.height > player.y) {
+                    
+                    explosions.push({
+                        x: bullet.x,
+                        y: bullet.y,
+                        radius: 5,
+                        maxRadius: 20,
+                        life: 20,
+                        color: '#ff0000'
+                    });
+                    
+                    bossBullets.splice(i, 1);
+                    takeDamage();
+                    break;
+                }
+            }
+            
+            for (let i = powerUps.length - 1; i >= 0; i--) {
+                const powerUp = powerUps[i];
+                
+                if (powerUp.x < player.x + player.width &&
+                    powerUp.x + powerUp.width > player.x &&
+                    powerUp.y < player.y + player.height &&
+                    powerUp.y + powerUp.height > player.y) {
+                    
+                    player.powerExp += powerUp.value;
+                    if (player.powerExp >= player.powerExpMax) {
+                        levelUpPlayer();
+                    }
+                    updatePlayerUI();
+                    
+                    for (let j = 0; j < 8; j++) {
+                        explosions.push({
+                            x: powerUp.x + Math.random() * powerUp.width,
+                            y: powerUp.y + Math.random() * powerUp.height,
+                            radius: 2,
+                            maxRadius: 8,
+                            life: 12,
+                            color: '#00ff00'
+                        });
+                    }
+                    
+                    powerUps.splice(i, 1);
+                }
+            }
+            
+            if (boss && player.x < boss.x + boss.width &&
+                player.x + player.width > boss.x &&
+                player.y < boss.y + boss.height &&
+                player.y + player.height > boss.y) {
+                
+                takeDamage();
+            }
+        }
+
+        function takeDamage() {
+            explosions.push({
+                x: player.x + player.width / 2,
+                y: player.y + player.height / 2,
+                radius: 5,
+                maxRadius: 25,
+                life: 25,
+                color: '#ff0000'
+            });
+            
+            gameState.lives--;
+            updateUI();
+            
+            if (gameState.lives <= 0) {
+                gameOver();
+                return;
+            }
+            
+            player.x = canvas.width / 2 - 15;
+            player.y = canvas.height - 80;
+        }
+
+        // Update explosions
+        function updateExplosions() {
+            for (let i = explosions.length - 1; i >= 0; i--) {
+                const explosion = explosions[i];
+                explosion.life--;
+                explosion.radius += (explosion.maxRadius - explosion.radius) * 0.15;
+                
+                if (explosion.life <= 0) {
+                    explosions.splice(i, 1);
+                }
+            }
+        }
+
+        // Generate background stars
+        function generateStars() {
+            gameState.starTimer++;
+            if (gameState.starTimer >= 12) {
+                stars.push({
+                    x: Math.random() * canvas.width,
+                    y: 0,
+                    speed: 1.5 + Math.random() * 2,
+                    brightness: 0.3 + Math.random() * 0.7,
+                    size: Math.random() * 2 + 1
+                });
+                gameState.starTimer = 0;
+            }
+            
+            for (let i = stars.length - 1; i >= 0; i--) {
+                const star = stars[i];
+                star.y += star.speed;
+                
+                if (star.y > canvas.height) {
+                    stars.splice(i, 1);
+                }
+            }
+        }
+
+        // Draw functions
+        function drawPlayer() {
+            ctx.fillStyle = '#00ffff';
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+            
+            if (player.powerLevel > 8) {
+                ctx.shadowColor = '#00ffff';
+                ctx.shadowBlur = 6;
+                ctx.fillRect(player.x, player.y, player.width, player.height);
+                ctx.shadowBlur = 0;
+            }
+            
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(player.x + 5, player.y + 35, 20, 5);
+            ctx.fillRect(player.x + 12, player.y + 25, 6, 15);
+        }
+
+        function drawBullets() {
+            ctx.fillStyle = '#ffff00';
+            bullets.forEach(bullet => {
+                ctx.fillRect(bullet.x, bullet.y, bullet.width, bullet.height);
+                
+                if (player.powerLevel > 6) {
+                    ctx.shadowColor = '#ffff00';
+                    ctx.shadowBlur = 3;
+                    ctx.fillRect(bullet.x, bullet.y, bullet.width, bullet.height);
+                    ctx.shadowBlur = 0;
+                }
+            });
+            
+            ctx.fillStyle = '#ff4444';
+            bossBullets.forEach(bullet => {
+                ctx.fillRect(bullet.x, bullet.y, bullet.width, bullet.height);
+            });
+        }
+
+        function drawBoss() {
+            if (!boss) return;
+            
+            const img = loadedBossImages[boss.imageIndex];
+            if (img && img.complete) {
+                if (boss.health < boss.maxHealth * 0.3) {
+                    ctx.globalAlpha = 0.8 + Math.sin(Date.now() * 0.015) * 0.2;
+                }
+                
+                ctx.drawImage(img, boss.x, boss.y, boss.width, boss.height);
+                ctx.globalAlpha = 1;
+            } else {
+                ctx.fillStyle = '#ff0000';
+                ctx.fillRect(boss.x, boss.y, boss.width, boss.height);
+                
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '16px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('BOSS ' + (boss.imageIndex + 1), boss.x + boss.width/2, boss.y + boss.height/2);
+            }
+        }
+
+        function drawPowerUps() {
+            powerUps.forEach(powerUp => {
+                ctx.fillStyle = '#00ff00';
+                ctx.fillRect(powerUp.x, powerUp.y, powerUp.width, powerUp.height);
+                
+                ctx.shadowColor = '#00ff00';
+                ctx.shadowBlur = 5;
+                ctx.fillRect(powerUp.x, powerUp.y, powerUp.width, powerUp.height);
+                ctx.shadowBlur = 0;
+                
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '12px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('P', powerUp.x + powerUp.width/2, powerUp.y + powerUp.height/2 + 4);
+            });
+        }
+
+        function drawExplosions() {
+            explosions.forEach(explosion => {
+                const alpha = explosion.life / 30;
+                ctx.globalAlpha = alpha;
+                
+                ctx.fillStyle = explosion.color || '#ffaa00';
+                ctx.beginPath();
+                ctx.arc(explosion.x, explosion.y, explosion.radius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = '#ffff00';
+                ctx.beginPath();
+                ctx.arc(explosion.x, explosion.y, explosion.radius * 0.5, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.globalAlpha = 1;
+            });
+        }
+
+        function drawStars() {
+            ctx.fillStyle = '#ffffff';
+            stars.forEach(star => {
+                ctx.globalAlpha = star.brightness;
+                ctx.fillRect(star.x, star.y, star.size, star.size);
+            });
+            ctx.globalAlpha = 1;
+        }
+
+        function render() {
+            ctx.fillStyle = 'rgba(0, 4, 40, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            drawStars();
+            drawPlayer();
+            drawBullets();
+            drawBoss();
+            drawPowerUps();
+            drawExplosions();
+            
+            if (gameState.paused) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '32px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('PAUSED', canvas.width / 2, canvas.height / 2);
+                ctx.font = '16px Arial';
+                ctx.fillText('Press P to resume', canvas.width / 2, canvas.height / 2 + 40);
+            }
+        }
+
+        function gameLoop() {
+            if (!gameState.running || gameState.bossDefeated) return;
+            
+            if (!gameState.paused) {
+                updatePlayer();
+                updateBullets();
+                updateBoss();
+                spawnPowerUps();
+                updatePowerUps();
+                checkCollisions();
+                updateExplosions();
+                generateStars();
+            }
+            
+            render();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Initialize
+        loadBossImages();
+        generateStars();
+        updatePlayerUI();
+        render();
+    </script>
+</body>
+</html>
